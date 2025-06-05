@@ -10,8 +10,5 @@ public class LedgerSubsystemApplication {
 		SpringApplication.run(LedgerSubsystemApplication.class, args);
 	}
 
-
-
-
 }
 
