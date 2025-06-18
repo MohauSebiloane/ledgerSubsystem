@@ -47,7 +47,7 @@ public class LedgerEntryService {
     // but won't provide full ACID properties across multiple keys like an RDBMS.
     // For true multi-key atomicity, consider Redis scripting (Lua) or client-side transactions (MULTI/EXEC).
     public LedgerEntry recordEntry(LedgerEntry entry) {
-        if (entry.getAmount() <= 0 && entry.getEntryType() != LedgerEntry.EntryType.REVERSAL) {
+        if (entry.getAmount().compareTo(BigDecimal.ZERO) <= 0 && entry.getEntryType() != LedgerEntry.EntryType.REVERSAL) {
             throw new IllegalArgumentException("Amount must be positive for non-reversal entries.");
         }
         if (entry.getTimestamp() == null) {
@@ -136,12 +136,14 @@ public class LedgerEntryService {
 
     /**
      * Retrieves ledger entries within a specified date range using a Redis Sorted Set.
-     * @param start The start timestamp (inclusive).
-     * @param end The end timestamp (exclusive).
-     * @param pageable Pagination information.
+     *
+     * @param accountId
+     * @param start     The start timestamp (inclusive).
+     * @param end       The end timestamp (exclusive).
+     * @param pageable  Pagination information.
      * @return A Page of LedgerEntry objects.
      */
-    public Page<LedgerEntry> getEntriesByDateRange(Instant start, Instant end, Pageable pageable) {
+    public Page<LedgerEntry> getEntriesByDateRange(String accountId, Instant start, Instant end, Pageable pageable) {
         if (start == null || end == null || start.isAfter(end)) {
             throw new IllegalArgumentException("Invalid date range provided.");
         }
@@ -149,8 +151,6 @@ public class LedgerEntryService {
         long startMillis = start.toEpochMilli();
         long endMillis = end.toEpochMilli();
 
-        // Get entry IDs from the sorted set within the score range (timestamp)
-        // Redis ZREVRANGEBYSCORE for descending order, ZRANGEBYSCORE for ascending
         Set<Object> entryIds = redisTemplate.opsForZSet().rangeByScore(TIMESTAMP_INDEX_ZSET_KEY, startMillis, endMillis);
 
         if (entryIds == null || entryIds.isEmpty()) {
@@ -224,31 +224,28 @@ public class LedgerEntryService {
      * @param accountId The identifier of the account.
      * @return The calculated balance.
      */
-    public float calculateBalance(String accountId) {
-        List<LedgerEntry> entries = StreamSupport.stream(
+    public BigDecimal calculateBalance(String accountId) {
+        final List<LedgerEntry> entries = StreamSupport.stream(
                         getEntriesByAccountId(accountId, Pageable.unpaged()).spliterator(), false) // Get all entries for account
                 .toList();
 
-        return entries.stream()
+        return entries.parallelStream()  //I DON'T KNOW WHAT KIND OF BEHAVIOUR THIS WILL BRING; **I might have to atomise the balance variable
                 .filter(entry -> entry.getStatus() == LedgerEntry.EntryStatus.CONFIRMED)
                 .map(entry -> {
                     switch (entry.getEntryType()) {
-                        case REWARD:
-                        case TRANSFER_IN:
-                            return entry.getAmountObj();
-                        case PAYMENT:
-                        case TRANSFER_OUT:
+                        case DEPOSIT:
+                        case SAVING:
+                            return entry.getAmount();
+                        case PURCHASE:
+                        case WITHDRAWAL:
                         case FEE:
                         case REVERSAL :
-                            entry.negate();
-                            return entry.getAmountObj();
+                            return entry.getAmount().negate();
                         default:
-                            return 0;
+                            return BigDecimal.ZERO;
                     }
                 })
-                .reduce(, );
+                .reduce(BigDecimal.ZERO, BigDecimal::add); //BigDecimal.zero will be a call to the cachingSubsystem or Appwrite
     }
 
-    // You might also need methods to delete/cleanup entries, but for a ledger, usually not.
-    // However, if entries have a TTL in Redis, Spring Data Redis will handle their expiration.
 }

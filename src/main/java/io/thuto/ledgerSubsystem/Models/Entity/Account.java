@@ -1,8 +1,10 @@
 package io.thuto.ledgerSubsystem.Models.Entity;
 
+import java.math.BigDecimal;
+
 public class Account {
     private Long id;
     private String accountID;
-    private LedgerEntry.Money balance;
+    private BigDecimal balance;
     private String status;
 }

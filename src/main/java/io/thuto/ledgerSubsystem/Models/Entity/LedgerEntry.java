@@ -1,25 +1,26 @@
 package io.thuto.ledgerSubsystem.Models.Entity;
+
+import java.math.BigDecimal;
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.data.annotation.Id; // Spring Data specific Id annotation
-import org.springframework.data.redis.core.RedisHash; // Annotation for RedisHash mapping
-import java.io.Serializable; // Crucial for Redis serialization
-
-
-
+import org.springframework.data.redis.core.RedisHash;
 
 
 
 @RedisHash("ledgerEntry")
 public class LedgerEntry {
     public enum EntryStatus {PENDING, REVERSED, CONFIRMED, FAILED};
-    public enum EntryType {REVERSAL, PAYMENT, REWARD, FEE, TRANSFER_IN, TRANSFER_OUT} //the different types of transaction
+    public enum EntryType {REVERSAL, PURCHASE, SAVING, FEE, WITHDRAWAL, DEPOSIT} //the different types of transaction
     @id private UUID id;
     private String transactionId;
     private String studentId;
-    private Money amount;
+    private BigDecimal amount;
     private LocalDateTime timestamp;
     private String accountId;
     private EntryStatus status;
@@ -32,22 +33,43 @@ public class LedgerEntry {
         this.transactionId = String.valueOf(UUID.randomUUID()); // Generate a new UUID by default
     }
 
-    public LedgerEntry(String studentID, LocalDateTime timestamp, float AMOUNT, String AccountId) {
+    public LedgerEntry(String studentID, LocalDateTime timestamp, float amount, String AccountId) {
         this.id = UUID.fromString(UUID.randomUUID().toString());
         this.studentId = studentID;
         this.id = UUID.fromString(this.studentHash(this.studentId)); // Generate record ID on creation
-        // this.timestamp = LocalDateTime.from(Instant.now()); THIS ISN'T GOING TO WORK. CREATING THIS MAKE SURE THERE ARE CONFLICTS WITH THE TIME A TRANSACTION HAPPENED AND WHAT IS STORED
+        // this.timestamp = LocalDateTime.from(Instant.now()); THIS ISN'T GOING TO WORK. IT WILL MAKE SURE THERE ARE CONFLICTS WITH THE TIME A TRANSACTION HAPPENED AND WHAT IS STORED
         this.timestamp = timestamp; // this instead ( it will have to be passed by value)
-        this.amount = new Money(AMOUNT < 0 ? (int)(Math.ceil(AMOUNT)) : (int)(Math.floor(AMOUNT)), (int) (Math.abs(AMOUNT % 1) * 100)); //uses the float AMOUNT to initailise money record object;
+        this.amount = new BigDecimal(amount);
         this.status = EntryStatus.PENDING;
         this.accountId = AccountId;
         this.transactionId = this.transactionEncode(studentID, this.timestamp,this.entryType);
     }
 
     private String transactionEncode(String studentID, LocalDateTime timestamp, EntryType entryType) {
+        String in = studentID + timestamp.toString() + entryType;
+        return Base64.getEncoder().encodeToString(in.getBytes());
     }
 
+    public String TransactionDecode(String out){
+        return new String(Base64.getDecoder().decode(out));
+    }
     private String studentHash(String studentId) {
+        try {
+            // Create a MessageDigest instance for SHA-256
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashBytes = digest.digest(studentId.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hexString = new StringBuilder();
+            for (byte b : hashBytes) {
+                String hex = Integer.toHexString(0xff & b);
+                if (hex.length() == 1) hexString.append('0');
+                hexString.append(hex);
+            }
+
+            return hexString.toString();
+
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException("SHA-256 algorithm not found!", e);
+        }
     }
 
 
@@ -61,21 +83,8 @@ public class LedgerEntry {
     public EntryType getEntryType() { return this.entryType; }
     public void setEntryType(EntryType entryType) { this.entryType = entryType; }
 
-    public float getAmount() {
-        final float amount = this.amount.whole() + ((float) this.amount.cents() /100);
-        return amount;
-    }
-    public Money getAmountObj() {
-        return this.amount;
-    }
-
-    public void setAmount(float AMOUNT) {
-        this.amount = new Money(AMOUNT < 0 ? (int)(Math.ceil(AMOUNT)) : (int)(Math.floor(AMOUNT)), (int) (Math.abs(AMOUNT % 1) * 100));
-    }
-
-    public void negate() {
-       setAmount(-1*getAmount());
-    }
+    public BigDecimal getAmount() { return amount; }
+    public void setAmount(BigDecimal amount) { this.amount = amount; }
 
     public String getStudentId() { return this.studentId; }
     public void setStudentId(String studentId) { this.studentId = studentId; }
@@ -92,8 +101,4 @@ public class LedgerEntry {
     public Map<String, String> getMetadata() { return metadata; }
     public void setMetadata(Map<String, String> metadata) { this.metadata = metadata; }
 
-
-
-    record Money(int whole, int cents){
-    }
 }
