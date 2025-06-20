@@ -1,6 +1,8 @@
 package io.thuto.ledgerSubsystem.Services;
 
+import io.thuto.ledgerSubsystem.Models.Entity.Account;
 import io.thuto.ledgerSubsystem.Models.Entity.LedgerEntry;
+import io.thuto.ledgerSubsystem.Repository.AccountRepository;
 import io.thuto.ledgerSubsystem.Repository.LedgerEntryRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -8,7 +10,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.BoundSetOperations;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional; // Still useful for Spring's AOP
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -23,9 +25,10 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
+
 @Service
 public class LedgerEntryService {
-
+    private AccountRepository accountRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final RedisTemplate<String, Object> redisTemplate; // Use RedisTemplate for lower-level ops
 
@@ -47,8 +50,14 @@ public class LedgerEntryService {
     // but won't provide full ACID properties across multiple keys like an RDBMS.
     // For true multi-key atomicity, consider Redis scripting (Lua) or client-side transactions (MULTI/EXEC).
     public LedgerEntry recordEntry(LedgerEntry entry) {
+
+        final Account account = accountRepository.findByAccountId(entry.getAccountId()).orElseThrow(() -> new IllegalArgumentException("Account not found"));
         if (entry.getAmount().compareTo(BigDecimal.ZERO) <= 0 && entry.getEntryType() != LedgerEntry.EntryType.REVERSAL) {
             throw new IllegalArgumentException("Amount must be positive for non-reversal entries.");
+        }
+        if (entry.getAmount().compareTo(account.getBalance()) > 0 && (entry.getEntryType() != LedgerEntry.EntryType.REVERSAL
+                        || entry.getEntryType() != LedgerEntry.EntryType.DEPOSIT)) {
+            throw new IllegalArgumentException("Insuffient Funds");
         }
         if (entry.getTimestamp() == null) {
             entry.setTimestamp(LocalDateTime.from(Instant.now()));
@@ -74,8 +83,8 @@ public class LedgerEntryService {
         return savedEntry;
     }
 
-    public Optional<LedgerEntry> getEntryById(String id) {
-        return ledgerEntryRepository.findById(id);
+    public Optional<LedgerEntry> getEntryByTransactionId(String id) {
+        return ledgerEntryRepository.findByTransactionId(id);
     }
 
     /**
@@ -117,8 +126,8 @@ public class LedgerEntryService {
      * @param transactionId The UUID of the transaction.
      * @return A list of LedgerEntry objects.
      */
-    public List<LedgerEntry> getEntriesByTransactionId(UUID transactionId) {
-        String transactionIndexKey = TRANSACTION_ENTRIES_INDEX_PREFIX + transactionId.toString();
+    public List<LedgerEntry> getEntriesByTransactionId(String transactionId) {
+        String transactionIndexKey = TRANSACTION_ENTRIES_INDEX_PREFIX + transactionId;
         BoundSetOperations<String, Object> setOps = redisTemplate.boundSetOps(transactionIndexKey);
 
         Set<Object> entryIds = setOps.members();
@@ -137,7 +146,7 @@ public class LedgerEntryService {
     /**
      * Retrieves ledger entries within a specified date range using a Redis Sorted Set.
      *
-     * @param accountId
+     * @param accountId The accountId
      * @param start     The start timestamp (inclusive).
      * @param end       The end timestamp (exclusive).
      * @param pageable  Pagination information.
@@ -174,7 +183,7 @@ public class LedgerEntryService {
     /**
      * Marks an existing ledger entry as REVERSED by creating a new compensating entry.
      * This is a multi-key operation in Redis, so transactional considerations are critical.
-     * @param entryId The ID of the original entry to reverse.
+     * @param transactionId The ID of the original entry to reverse.
      * @param reason The reason for the reversal.
      * @return The newly created reversal LedgerEntry.
      * @throws NoSuchElementException if the original entry is not found.
@@ -182,9 +191,9 @@ public class LedgerEntryService {
      */
     // For true atomicity on multi-key ops like this, consider Redis Lua scripting or WATCH/MULTI/EXEC
     @Transactional
-    public LedgerEntry reverseEntry(String entryId, String reason) {
-        LedgerEntry originalEntry = ledgerEntryRepository.findById(entryId)
-                .orElseThrow(() -> new NoSuchElementException("Original ledger entry not found with ID: " + entryId));
+    public LedgerEntry reverseEntry(String transactionId, String reason) {
+        LedgerEntry originalEntry = ledgerEntryRepository.findByTransactionId(transactionId)
+                .orElseThrow(() -> new NoSuchElementException("Original ledger entry not found with ID: " + transactionId));
 
         if (originalEntry.getStatus() == LedgerEntry.EntryStatus.REVERSED || originalEntry.getStatus() == LedgerEntry.EntryStatus.FAILED) {
             throw new IllegalStateException("Cannot reverse an entry that is already " + originalEntry.getStatus());
@@ -199,10 +208,8 @@ public class LedgerEntryService {
         reversalEntry.setTimestamp(LocalDateTime.from(Instant.now()));
         reversalEntry.setStatus(LedgerEntry.EntryStatus.CONFIRMED);
 
-        // Using RedisTemplate.execute for a more controlled multi-operation sequence if needed
-        // For this case, simple saves might be okay if 'undo' is idempotent.
-        // A full Redis transaction would use `redisTemplate.execute(new SessionCallback<Void>() {...})`
-        // or a Lua script.
+
+
         LedgerEntry savedReversalEntry = ledgerEntryRepository.save(reversalEntry);
 
         originalEntry.setStatus(LedgerEntry.EntryStatus.REVERSED);
@@ -225,11 +232,12 @@ public class LedgerEntryService {
      * @return The calculated balance.
      */
     public BigDecimal calculateBalance(String accountId) {
+        final Account account = accountRepository.findByAccountId(accountId).orElseThrow(() -> new IllegalArgumentException("Account not found"));
         final List<LedgerEntry> entries = StreamSupport.stream(
                         getEntriesByAccountId(accountId, Pageable.unpaged()).spliterator(), false) // Get all entries for account
                 .toList();
 
-        return entries.parallelStream()  //I DON'T KNOW WHAT KIND OF BEHAVIOUR THIS WILL BRING; **I might have to atomise the balance variable
+        return entries.parallelStream()  //I DON'T KNOW WHAT KIND OF BEHAVIOUR THIS WILL BRING; **I might have to atomise this
                 .filter(entry -> entry.getStatus() == LedgerEntry.EntryStatus.CONFIRMED)
                 .map(entry -> {
                     switch (entry.getEntryType()) {
@@ -245,7 +253,8 @@ public class LedgerEntryService {
                             return BigDecimal.ZERO;
                     }
                 })
-                .reduce(BigDecimal.ZERO, BigDecimal::add); //BigDecimal.zero will be a call to the cachingSubsystem or Appwrite
+                .reduce(account.getBalance(), BigDecimal::add);
     }
+
 
 }

@@ -80,7 +80,7 @@ public class LedgerEntryController {
      * @return ResponseEntity with a list of LedgerEntry objects and HTTP status 200, or 404 if none found.
      */
     @GetMapping("/transaction/{transactionId}")
-    public ResponseEntity<List<LedgerEntry>> getEntriesByTransactionId(@PathVariable UUID transactionId) {
+    public ResponseEntity<List<LedgerEntry>> getEntriesByTransactionId(@PathVariable String transactionId) {
         List<LedgerEntry> entries = ledgerEntryService.getEntriesByTransactionId(transactionId);
         if (entries.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No ledger entries found for transaction ID: " + transactionId);
@@ -111,7 +111,7 @@ public class LedgerEntryController {
             Page<LedgerEntry> entries = ledgerEntryService.getEntriesByDateRange(accountId, start, end, pageable);
             return new ResponseEntity<>(entries, HttpStatus.OK);
         } catch (DateTimeParseException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid date format. Use ISO-8601 (e.g., '2023-01-01T00:00:00Z').", e);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid date format. Use ISO-8601 (e.g., '1970-01-31T00:00:00Z').", e);
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
         }

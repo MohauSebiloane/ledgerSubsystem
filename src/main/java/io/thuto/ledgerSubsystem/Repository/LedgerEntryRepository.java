@@ -5,6 +5,7 @@ import org.springframework.data.repository.CrudRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -17,11 +18,11 @@ public interface LedgerEntryRepository extends CrudRepository<LedgerEntry, Strin
     // custom methods in the service layer using RedisTemplate.
 
     // Example of a derived query (Spring Data Redis can sometimes infer this for simple fields)
-    List<LedgerEntry> findByTransactionId(UUID transactionId);
+    Optional<LedgerEntry> findByTransactionId(String transactionId);
 
     // findByAccountId is NOT directly supported by Spring Data Redis's default query derivation
     // for fields that are not the @Id. You'd need to build secondary indexes for this.
-    // List<LedgerEntry> findByAccountId(String accountId); // This won't work out of the box with RedisHash
+    List<LedgerEntry> findByAccountId(String accountId); // This won't work out of the box with RedisHash
 }
 
 

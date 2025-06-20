@@ -30,34 +30,32 @@ public class LedgerEntry {
     public LedgerEntry() {
         this.timestamp = LocalDateTime.from(Instant.now()); // Default to current time on creation
         this.status = EntryStatus.PENDING; // Default status to PENDING
-        this.transactionId = String.valueOf(UUID.randomUUID()); // Generate a new UUID by default
+        this.transactionId = String.valueOf(UUID.randomUUID());
     }
 
-    public LedgerEntry(String studentID, LocalDateTime timestamp, float amount, String AccountId) {
+    public LedgerEntry(String studentID, LocalDateTime timestamp, float amount, String accountId) {
         this.id = UUID.fromString(UUID.randomUUID().toString());
         this.studentId = studentID;
-        this.id = UUID.fromString(this.studentHash(this.studentId)); // Generate record ID on creation
+        this.id = UUID.fromString(this.hash(this.studentId)); // Generate record ID on creation
         // this.timestamp = LocalDateTime.from(Instant.now()); THIS ISN'T GOING TO WORK. IT WILL MAKE SURE THERE ARE CONFLICTS WITH THE TIME A TRANSACTION HAPPENED AND WHAT IS STORED
         this.timestamp = timestamp; // this instead ( it will have to be passed by value)
         this.amount = new BigDecimal(amount);
         this.status = EntryStatus.PENDING;
-        this.accountId = AccountId;
+        this.accountId = accountId;
         this.transactionId = this.transactionEncode(studentID, this.timestamp,this.entryType);
     }
 
     private String transactionEncode(String studentID, LocalDateTime timestamp, EntryType entryType) {
         String in = studentID + timestamp.toString() + entryType;
-        return Base64.getEncoder().encodeToString(in.getBytes());
+        in = Base64.getEncoder().encodeToString(in.getBytes());
+        return hash(in);
     }
 
-    public String TransactionDecode(String out){
-        return new String(Base64.getDecoder().decode(out));
-    }
-    private String studentHash(String studentId) {
+    private String hash(String in) {
         try {
             // Create a MessageDigest instance for SHA-256
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hashBytes = digest.digest(studentId.getBytes(StandardCharsets.UTF_8));
+            byte[] hashBytes = digest.digest(in.getBytes(StandardCharsets.UTF_8));
             StringBuilder hexString = new StringBuilder();
             for (byte b : hashBytes) {
                 String hex = Integer.toHexString(0xff & b);
