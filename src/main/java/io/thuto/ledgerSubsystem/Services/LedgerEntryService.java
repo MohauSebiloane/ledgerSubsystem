@@ -16,12 +16,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.Comparator;
-import java.util.List;
-import java.util.NoSuchElementException;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
@@ -184,14 +179,13 @@ public class LedgerEntryService {
      * Marks an existing ledger entry as REVERSED by creating a new compensating entry.
      * This is a multi-key operation in Redis, so transactional considerations are critical.
      * @param transactionId The ID of the original entry to reverse.
-     * @param reason The reason for the reversal.
      * @return The newly created reversal LedgerEntry.
      * @throws NoSuchElementException if the original entry is not found.
      * @throws IllegalStateException if the original entry is already reversed or in a state that cannot be reversed.
      */
     // For true atomicity on multi-key ops like this, consider Redis Lua scripting or WATCH/MULTI/EXEC
     @Transactional
-    public LedgerEntry reverseEntry(String transactionId, String reason) {
+    public LedgerEntry reverseEntry(String transactionId) {
         LedgerEntry originalEntry = ledgerEntryRepository.findByTransactionId(transactionId)
                 .orElseThrow(() -> new NoSuchElementException("Original ledger entry not found with ID: " + transactionId));
 
@@ -227,33 +221,40 @@ public class LedgerEntryService {
 
     /**
      * Calculates the current balance for a given account.
-     * This method fetches all entries for an account and sums them.
+     * This method fetches all relevant entries for an account and sums them.
      * @param accountId The identifier of the account.
      * @return The calculated balance.
      */
     public BigDecimal calculateBalance(String accountId) {
-        final Account account = accountRepository.findByAccountId(accountId).orElseThrow(() -> new IllegalArgumentException("Account not found"));
-        final List<LedgerEntry> entries = StreamSupport.stream(
+        Account account = accountRepository.findByAccountId(accountId).orElseThrow(() -> new IllegalArgumentException("Account not found"));
+        LinkedList<LedgerEntry> entries = StreamSupport.stream(
                         getEntriesByAccountId(accountId, Pageable.unpaged()).spliterator(), false) // Get all entries for account
-                .toList();
+                .collect(Collectors.toCollection(LinkedList::new));
 
-        return entries.parallelStream()  //I DON'T KNOW WHAT KIND OF BEHAVIOUR THIS WILL BRING; **I might have to atomise this
-                .filter(entry -> entry.getStatus() == LedgerEntry.EntryStatus.CONFIRMED)
+
+
+        final BigDecimal balance = entries.parallelStream()  //**I might have to atomise this
+                .filter(entry -> entry.getStatus() == LedgerEntry.EntryStatus.CONFIRMED && entry.isNew())
                 .map(entry -> {
-                    switch (entry.getEntryType()) {
+                    switch (entry.getEntryType()){
                         case DEPOSIT:
                         case SAVING:
+                            entry.setOld();
                             return entry.getAmount();
                         case PURCHASE:
                         case WITHDRAWAL:
                         case FEE:
                         case REVERSAL :
+                            entry.setOld();
                             return entry.getAmount().negate();
                         default:
                             return BigDecimal.ZERO;
                     }
                 })
                 .reduce(account.getBalance(), BigDecimal::add);
+
+        account.setBalance(balance);
+        return balance;
     }
 
 

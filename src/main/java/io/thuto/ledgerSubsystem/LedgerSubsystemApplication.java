@@ -15,23 +15,5 @@ public class LedgerSubsystemApplication {
 		SpringApplication.run(LedgerSubsystemApplication.class, args);
 	}
 
-	// Custom RedisTemplate to use JSON serialization for values
-	@Bean
-	public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory connectionFactory) {
-		RedisTemplate<String, Object> template = new RedisTemplate<>();
-		template.setConnectionFactory(connectionFactory);
-
-		// Use StringRedisSerializer for keys for readability in Redis CLI
-		template.setKeySerializer(new StringRedisSerializer());
-		template.setHashKeySerializer(new StringRedisSerializer());
-
-		// Use GenericJackson2JsonRedisSerializer for values to store objects as JSON
-		template.setValueSerializer(new GenericJackson2JsonRedisSerializer());
-		template.setHashValueSerializer(new GenericJackson2JsonRedisSerializer());
-
-		template.afterPropertiesSet();
-		return template;
-	}
-
 }
 

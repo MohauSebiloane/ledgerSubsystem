@@ -6,7 +6,6 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 @Repository
 
@@ -26,4 +25,3 @@ public interface LedgerEntryRepository extends CrudRepository<LedgerEntry, Strin
 }
 
 
-//*COME BACK TO THIS. THIS IS GEMINI'S CODE. it is meant to help with queries, but I want to read up on it first*

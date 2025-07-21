@@ -9,16 +9,20 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.data.redis.core.RedisHash;
 
+import org.springframework.data.annotation.Id;
+import org.springframework.data.redis.core.RedisHash;
 
 
 @RedisHash("ledgerEntry")
 public class LedgerEntry {
+
+
     public enum EntryStatus {PENDING, REVERSED, CONFIRMED, FAILED};
     public enum EntryType {REVERSAL, PURCHASE, SAVING, FEE, WITHDRAWAL, DEPOSIT} //the different types of transaction
-    @id private UUID id;
+    @Id private UUID id; //to be removed
     private String transactionId;
+    private boolean newTransaction = true;
     private String studentId;
     private BigDecimal amount;
     private LocalDateTime timestamp;
@@ -71,12 +75,14 @@ public class LedgerEntry {
     }
 
 
-
     public String getId() { return id.toString(); }
     public void setId(String id) { this.id = UUID.fromString(id); }
 
     public String getTransactionId() { return this.transactionId; }
     public void setTransactionId(String transactionId) { this.transactionId = transactionId; }
+
+    public boolean isNew() {return newTransaction;}
+    public void setOld() {this.newTransaction = false;}
 
     public EntryType getEntryType() { return this.entryType; }
     public void setEntryType(EntryType entryType) { this.entryType = entryType; }

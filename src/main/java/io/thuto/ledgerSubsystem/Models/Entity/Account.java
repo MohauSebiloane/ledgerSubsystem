@@ -16,11 +16,11 @@ import java.util.UUID;
 @RedisHash("account") // Specifies the Redis Hash key prefix (e.g., "account:uuid")
 public class Account implements Serializable { // Must be Serializable for Redis
 
-    enum AccountType {PARENT, STUDENT}
+    enum AccountType {PARENT, STUDENT, SAVING}
     public enum AccountStatus {ACTIVE, FROZEN, CLOSED}
 
     @Indexed
-    private String accountId; // The external, business-friendly account identifier (e.g., "ACC-001")
+    @Id private String accountId; // The external, business-friendly account identifier (e.g., "ACC-001")
     private BigDecimal balance;
 
     @Indexed
