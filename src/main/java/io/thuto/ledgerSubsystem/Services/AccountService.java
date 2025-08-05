@@ -20,18 +20,21 @@ public class AccountService {
 
     /**
      * Creates a new account.
-     * @param account The account object to save.
+     *
+     * @param accountType
+     * @param accountId   The account object to save.
      * @return The created account.
      * @throws IllegalArgumentException if an account with the same business accountId already exists.
      */
-    public Account createAccount(Account account) {
-        if (account.getAccountId() == null || account.getAccountId().isBlank()) {
+    public Account createAccount(Account.AccountType accountType, String accountId) {
+        if (accountId == null || accountId.isBlank()) {
             throw new IllegalArgumentException("Account ID cannot be empty.");
         }
         // Ensure accountId is unique
-        if (accountRepository.findByAccountId(account.getAccountId()).isPresent()) {
-            throw new IllegalArgumentException("Account with ID " + account.getAccountId() + " already exists.");
+        if (accountRepository.findByAccountId(accountId).isPresent()) {
+            throw new IllegalArgumentException("Account with ID " + accountId + " already exists.");
         }
+        Account account = new Account(accountType, accountId);
         return accountRepository.save(account);
     }
 
@@ -62,7 +65,6 @@ public class AccountService {
         // Update fields that are allowed to change
         existingAccount.setAccountType(updatedAccount.getAccountType());
         existingAccount.voidsetStatus(updatedAccount.getStatus()); // Use voidsetStatus
-        // existingAccount.setCurrency(updatedAccount.getCurrency()); // Currency usually immutable
 
         return accountRepository.save(existingAccount);
     }

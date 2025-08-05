@@ -23,7 +23,7 @@ import java.util.stream.StreamSupport;
 
 @Service
 public class LedgerEntryService {
-    private AccountRepository accountRepository;
+    private final AccountRepository accountRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final RedisTemplate<String, Object> redisTemplate; // Use RedisTemplate for lower-level ops
 
@@ -31,7 +31,8 @@ public class LedgerEntryService {
     private static final String ACCOUNT_ENTRIES_INDEX_PREFIX = "account:entries:";
     private static final String TRANSACTION_ENTRIES_INDEX_PREFIX = "transaction:entries:";
     private static final String TIMESTAMP_INDEX_ZSET_KEY = "ledger:timestamps"; // Sorted set for timestamps
-    public LedgerEntryService(LedgerEntryRepository ledgerEntryRepository, RedisTemplate<String, Object> redisTemplate) {
+    public LedgerEntryService(AccountRepository accountRepository, LedgerEntryRepository ledgerEntryRepository, RedisTemplate<String, Object> redisTemplate) {
+        this.accountRepository = accountRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
         this.redisTemplate = redisTemplate;
     }
@@ -46,16 +47,16 @@ public class LedgerEntryService {
     // For true multi-key atomicity, consider Redis scripting (Lua) or client-side transactions (MULTI/EXEC).
     public LedgerEntry recordEntry(LedgerEntry entry) {
 
-        final Account account = accountRepository.findByAccountId(entry.getAccountId()).orElseThrow(() -> new IllegalArgumentException("Account not found"));
+        final Account account = this.accountRepository.findByAccountId(entry.getAccountId()).orElseThrow(() -> new IllegalArgumentException("Account not found"));
         if (entry.getAmount().compareTo(BigDecimal.ZERO) <= 0 && entry.getEntryType() != LedgerEntry.EntryType.REVERSAL) {
             throw new IllegalArgumentException("Amount must be positive for non-reversal entries.");
         }
         if (entry.getAmount().compareTo(account.getBalance()) > 0 && (entry.getEntryType() != LedgerEntry.EntryType.REVERSAL
-                        || entry.getEntryType() != LedgerEntry.EntryType.DEPOSIT)) {
+                        && entry.getEntryType() != LedgerEntry.EntryType.DEPOSIT)) {
             throw new IllegalArgumentException("Insuffient Funds");
         }
         if (entry.getTimestamp() == null) {
-            entry.setTimestamp(LocalDateTime.from(Instant.now()));
+            entry.setTimestamp(Instant.now());
         }
 
         LedgerEntry savedEntry = ledgerEntryRepository.save(entry);
@@ -199,7 +200,7 @@ public class LedgerEntryService {
         reversalEntry.setEntryType(LedgerEntry.EntryType.REVERSAL);
         reversalEntry.setAmount(originalEntry.getAmount());
         reversalEntry.setAccountId(originalEntry.getAccountId());
-        reversalEntry.setTimestamp(LocalDateTime.from(Instant.now()));
+        reversalEntry.setTimestamp(Instant.now());
         reversalEntry.setStatus(LedgerEntry.EntryStatus.CONFIRMED);
 
 

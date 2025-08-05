@@ -16,7 +16,7 @@ import java.util.UUID;
 @RedisHash("account") // Specifies the Redis Hash key prefix (e.g., "account:uuid")
 public class Account implements Serializable { // Must be Serializable for Redis
 
-    enum AccountType {PARENT, STUDENT, SAVING}
+    public enum AccountType {PARENT, STUDENT, SAVING}
     public enum AccountStatus {ACTIVE, FROZEN, CLOSED}
 
     @Indexed
@@ -38,13 +38,14 @@ public class Account implements Serializable { // Must be Serializable for Redis
     // which needs careful management to stay consistent with LedgerEntry changes.
     // For this example, we won't store balance here by default, as it's derived.
 
-
     public Account(AccountType accountType, String ownerId) {
         // Call default constructor
         this.accountId = accountEncode(ownerId);;
         this.accountType = accountType;
         this.ownerId = ownerId;
         this.balance = BigDecimal.ZERO;
+
+        //META DATA STUFF//
     }
 
     public String accountEncode(String owner){

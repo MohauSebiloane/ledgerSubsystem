@@ -7,7 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.util.Optional;
 
 @Repository
-public interface AccountRepository extends CrudRepository<Account, String> { // AccountId type is String
+public interface AccountRepository extends CrudRepository<Account, String> { // AccountId is String
 
     Optional<Account> findByAccountId(String accountId);
 
@@ -15,5 +15,3 @@ public interface AccountRepository extends CrudRepository<Account, String> { // 
     // List<Account> findByOwnerId(String ownerId);
     // List<Account> findByAccountType(AccountType accountType);
 }
-
-//AGAIN THIS IS GEMINI. ILL HAVE TO IMPLEMENT IT
