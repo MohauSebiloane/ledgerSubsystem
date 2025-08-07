@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.Random;
 
 @Service
 public class AccountService {
@@ -20,22 +21,31 @@ public class AccountService {
 
     /**
      * Creates a new account.
-     * @param account The account object to save.
+     *
+     * @param ownerId  The student or parent attached to account object to save.
      * @return The created account.
      * @throws IllegalArgumentException if an account with the same business accountId already exists.
      */
-    public Account createAccount(Account account) {
-        if (account.getAccountId() == null || account.getAccountId().isBlank()) {
-            throw new IllegalArgumentException("Account ID cannot be empty.");
-        }
-        // Ensure accountId is unique
-        if (accountRepository.findByAccountId(account.getAccountId()).isPresent()) {
-            throw new IllegalArgumentException("Account with ID " + account.getAccountId() + " already exists.");
-        }
+    public Account createAccount(Account.AccountType accountType,String ownerId, String parentId) {
+        String accountId = accountEncode();
+        Account account = new Account(accountType, accountId, ownerId, parentId);
         return accountRepository.save(account);
     }
 
+    public String accountEncode(){
+        final int MIN = 100000000;
+        final int MAX = 999999999;
+        Random rand = new Random();
+        int in = rand.nextInt(MAX - MIN +1) + MIN;
+        String accountId =  "acc-" + in;
 
+        // Ensure accountId is unique
+        while (accountRepository.findByAccountId(accountId).isPresent()) {
+            in = rand.nextInt(MAX - MIN +1) + MIN;
+            accountId =  "acc-" + in;
+        }
+        return accountId;
+    }
 
     /**
      * Retrieves an account by its business-friendly accountId.
@@ -62,7 +72,6 @@ public class AccountService {
         // Update fields that are allowed to change
         existingAccount.setAccountType(updatedAccount.getAccountType());
         existingAccount.voidsetStatus(updatedAccount.getStatus()); // Use voidsetStatus
-        // existingAccount.setCurrency(updatedAccount.getCurrency()); // Currency usually immutable
 
         return accountRepository.save(existingAccount);
     }

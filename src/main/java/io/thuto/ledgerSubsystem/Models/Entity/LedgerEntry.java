@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
 
@@ -18,30 +17,26 @@ import org.springframework.data.redis.core.RedisHash;
 public class LedgerEntry {
 
 
-    public enum EntryStatus {PENDING, REVERSED, CONFIRMED, FAILED};
+    public enum EntryStatus {PENDING, REVERSED, CONFIRMED, FAILED, HISTORIC};
     public enum EntryType {REVERSAL, PURCHASE, SAVING, FEE, WITHDRAWAL, DEPOSIT} //the different types of transaction
-    @Id private UUID id; //to be removed
-    private String transactionId;
+    @Id private String transactionId;
     private boolean newTransaction = true;
     private String studentId;
     private BigDecimal amount;
-    private LocalDateTime timestamp;
+    private Instant timestamp;
     private String accountId;
     private EntryStatus status;
     private EntryType entryType;
     private Map<String, String> metadata;
 
     public LedgerEntry() {
-        this.timestamp = LocalDateTime.from(Instant.now()); // Default to current time on creation
+        this.timestamp = Instant.now(); // Default to current time on creation
         this.status = EntryStatus.PENDING; // Default status to PENDING
         this.transactionId = String.valueOf(UUID.randomUUID());
     }
 
-    public LedgerEntry(String studentID, LocalDateTime timestamp, float amount, String accountId) {
-        this.id = UUID.fromString(UUID.randomUUID().toString());
+    public LedgerEntry(String studentID, Instant timestamp, float amount, String accountId) {
         this.studentId = studentID;
-        this.id = UUID.fromString(this.hash(this.studentId)); // Generate record ID on creation
-        // this.timestamp = LocalDateTime.from(Instant.now()); THIS ISN'T GOING TO WORK. IT WILL MAKE SURE THERE ARE CONFLICTS WITH THE TIME A TRANSACTION HAPPENED AND WHAT IS STORED
         this.timestamp = timestamp; // this instead ( it will have to be passed by value)
         this.amount = new BigDecimal(amount);
         this.status = EntryStatus.PENDING;
@@ -49,7 +44,7 @@ public class LedgerEntry {
         this.transactionId = this.transactionEncode(studentID, this.timestamp,this.entryType);
     }
 
-    private String transactionEncode(String studentID, LocalDateTime timestamp, EntryType entryType) {
+    private String transactionEncode(String studentID, Instant timestamp, EntryType entryType) {
         String in = studentID + timestamp.toString() + entryType;
         in = Base64.getEncoder().encodeToString(in.getBytes());
         return hash(in);
@@ -75,14 +70,13 @@ public class LedgerEntry {
     }
 
 
-    public String getId() { return id.toString(); }
-    public void setId(String id) { this.id = UUID.fromString(id); }
-
     public String getTransactionId() { return this.transactionId; }
     public void setTransactionId(String transactionId) { this.transactionId = transactionId; }
 
     public boolean isNew() {return newTransaction;}
     public void setOld() {this.newTransaction = false;}
+
+    public void setHistoric(){this.status = EntryStatus.HISTORIC;}
 
     public EntryType getEntryType() { return this.entryType; }
     public void setEntryType(EntryType entryType) { this.entryType = entryType; }
@@ -96,8 +90,8 @@ public class LedgerEntry {
     public String getAccountId() { return this.accountId; }
     public void setAccountId(String accountId) { this.accountId = accountId; }
 
-    public LocalDateTime getTimestamp() { return this.timestamp; }
-    public void setTimestamp(LocalDateTime timestamp) { this.timestamp = timestamp; }
+    public Instant getTimestamp() { return this.timestamp; }
+    public void setTimestamp(Instant timestamp) { this.timestamp = timestamp; }
 
     public EntryStatus getStatus() { return this.status; }
     public void setStatus(EntryStatus status) { this.status = status; }

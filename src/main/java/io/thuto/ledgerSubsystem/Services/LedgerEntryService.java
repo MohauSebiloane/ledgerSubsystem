@@ -23,7 +23,7 @@ import java.util.stream.StreamSupport;
 
 @Service
 public class LedgerEntryService {
-    private AccountRepository accountRepository;
+    private final AccountRepository accountRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final RedisTemplate<String, Object> redisTemplate; // Use RedisTemplate for lower-level ops
 
@@ -31,7 +31,8 @@ public class LedgerEntryService {
     private static final String ACCOUNT_ENTRIES_INDEX_PREFIX = "account:entries:";
     private static final String TRANSACTION_ENTRIES_INDEX_PREFIX = "transaction:entries:";
     private static final String TIMESTAMP_INDEX_ZSET_KEY = "ledger:timestamps"; // Sorted set for timestamps
-    public LedgerEntryService(LedgerEntryRepository ledgerEntryRepository, RedisTemplate<String, Object> redisTemplate) {
+    public LedgerEntryService(AccountRepository accountRepository, LedgerEntryRepository ledgerEntryRepository, RedisTemplate<String, Object> redisTemplate) {
+        this.accountRepository = accountRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
         this.redisTemplate = redisTemplate;
     }
@@ -46,16 +47,16 @@ public class LedgerEntryService {
     // For true multi-key atomicity, consider Redis scripting (Lua) or client-side transactions (MULTI/EXEC).
     public LedgerEntry recordEntry(LedgerEntry entry) {
 
-        final Account account = accountRepository.findByAccountId(entry.getAccountId()).orElseThrow(() -> new IllegalArgumentException("Account not found"));
+        final Account account = this.accountRepository.findByAccountId(entry.getAccountId()).orElseThrow(() -> new IllegalArgumentException("Account not found"));
         if (entry.getAmount().compareTo(BigDecimal.ZERO) <= 0 && entry.getEntryType() != LedgerEntry.EntryType.REVERSAL) {
             throw new IllegalArgumentException("Amount must be positive for non-reversal entries.");
         }
         if (entry.getAmount().compareTo(account.getBalance()) > 0 && (entry.getEntryType() != LedgerEntry.EntryType.REVERSAL
-                        || entry.getEntryType() != LedgerEntry.EntryType.DEPOSIT)) {
+                        && entry.getEntryType() != LedgerEntry.EntryType.DEPOSIT)) {
             throw new IllegalArgumentException("Insuffient Funds");
         }
         if (entry.getTimestamp() == null) {
-            entry.setTimestamp(LocalDateTime.from(Instant.now()));
+            entry.setTimestamp(Instant.now());
         }
 
         LedgerEntry savedEntry = ledgerEntryRepository.save(entry);
@@ -64,15 +65,15 @@ public class LedgerEntryService {
 
         // 1. Index by AccountId (using a Redis Set to store entry IDs)
         String accountIndexKey = ACCOUNT_ENTRIES_INDEX_PREFIX + savedEntry.getAccountId();
-        redisTemplate.opsForSet().add(accountIndexKey, savedEntry.getId());
+        redisTemplate.opsForSet().add(accountIndexKey, savedEntry.getTransactionId());
 
         // 2. Index by TransactionId (using a Redis Set to store entry IDs)
         String transactionIndexKey = TRANSACTION_ENTRIES_INDEX_PREFIX + savedEntry.getTransactionId();
-        redisTemplate.opsForSet().add(transactionIndexKey, savedEntry.getId());
+        redisTemplate.opsForSet().add(transactionIndexKey, savedEntry.getTransactionId());
 
         // 3. Index by Timestamp (using a Redis Sorted Set for range queries)
         // Score: epoch milliseconds, Member: entry ID
-        redisTemplate.opsForZSet().add(TIMESTAMP_INDEX_ZSET_KEY, savedEntry.getId(), savedEntry.getTimestamp().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        redisTemplate.opsForZSet().add(TIMESTAMP_INDEX_ZSET_KEY, savedEntry.getTransactionId(), savedEntry.getTimestamp().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
 
 
         return savedEntry;
@@ -199,7 +200,7 @@ public class LedgerEntryService {
         reversalEntry.setEntryType(LedgerEntry.EntryType.REVERSAL);
         reversalEntry.setAmount(originalEntry.getAmount());
         reversalEntry.setAccountId(originalEntry.getAccountId());
-        reversalEntry.setTimestamp(LocalDateTime.from(Instant.now()));
+        reversalEntry.setTimestamp(Instant.now());
         reversalEntry.setStatus(LedgerEntry.EntryStatus.CONFIRMED);
 
 
@@ -212,8 +213,8 @@ public class LedgerEntryService {
         // Update secondary indexes for the reversal entry (if applicable, typically not needed for REVERSAL type)
         // or if you want to include reversal entries in account/transaction queries.
         String accountIndexKey = ACCOUNT_ENTRIES_INDEX_PREFIX + savedReversalEntry.getAccountId();
-        redisTemplate.opsForSet().add(accountIndexKey, savedReversalEntry.getId());
-        redisTemplate.opsForZSet().add(TIMESTAMP_INDEX_ZSET_KEY, savedReversalEntry.getId(), savedReversalEntry.getTimestamp().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        redisTemplate.opsForSet().add(accountIndexKey, savedReversalEntry.getTransactionId());
+        redisTemplate.opsForZSet().add(TIMESTAMP_INDEX_ZSET_KEY, savedReversalEntry.getTransactionId(), savedReversalEntry.getTimestamp().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
 
 
         return savedReversalEntry;
@@ -223,18 +224,18 @@ public class LedgerEntryService {
      * Calculates the current balance for a given account.
      * This method fetches all relevant entries for an account and sums them.
      * @param accountId The identifier of the account.
-     * @return The calculated balance.
      */
     public BigDecimal calculateBalance(String accountId) {
         Account account = accountRepository.findByAccountId(accountId).orElseThrow(() -> new IllegalArgumentException("Account not found"));
+        Pageable pageable = Pageable.ofSize(Integer.MAX_VALUE);
         LinkedList<LedgerEntry> entries = StreamSupport.stream(
-                        getEntriesByAccountId(accountId, Pageable.unpaged()).spliterator(), false) // Get all entries for account
+                        getEntriesByAccountId(accountId, pageable).spliterator(), false) // Get all entries for account
                 .collect(Collectors.toCollection(LinkedList::new));
 
 
 
         final BigDecimal balance = entries.parallelStream()  //**I might have to atomise this
-                .filter(entry -> entry.getStatus() == LedgerEntry.EntryStatus.CONFIRMED && entry.isNew())
+                .filter(entry -> entry.getStatus() == LedgerEntry.EntryStatus.PENDING && entry.isNew())
                 .map(entry -> {
                     switch (entry.getEntryType()){
                         case DEPOSIT:
@@ -254,7 +255,16 @@ public class LedgerEntryService {
                 .reduce(account.getBalance(), BigDecimal::add);
 
         account.setBalance(balance);
+
         return balance;
+    }
+
+    public void setEntriesAsHistoric(String accountId){
+        LinkedList<LedgerEntry> entries = StreamSupport.stream(
+                        getEntriesByAccountId(accountId, Pageable.unpaged()).spliterator(), false) // Get all entries for account
+                .collect(Collectors.toCollection(LinkedList::new));
+
+        entries.forEach(LedgerEntry::setHistoric);
     }
 
 

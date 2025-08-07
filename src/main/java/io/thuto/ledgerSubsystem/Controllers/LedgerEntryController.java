@@ -7,7 +7,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.thuto.ledgerSubsystem.Models.Entity.Account;
 import io.thuto.ledgerSubsystem.Models.Entity.LedgerEntry;
+import io.thuto.ledgerSubsystem.Services.AccountService;
 import io.thuto.ledgerSubsystem.Services.LedgerEntryService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -30,9 +32,11 @@ import java.util.NoSuchElementException;
 public class LedgerEntryController {
 
     private final LedgerEntryService ledgerEntryService;
+    private final AccountService accountService;
 
-    public LedgerEntryController(LedgerEntryService ledgerEntryService) {
+    public LedgerEntryController(LedgerEntryService ledgerEntryService, AccountService accountService) {
         this.ledgerEntryService = ledgerEntryService;
+        this.accountService = accountService;
     }
 
     @Operation(summary = "Record a new ledger entry", description = "Creates and saves a new ledger entry. Validation rules on the LedgerEntry model are enforced.")
@@ -122,7 +126,7 @@ public class LedgerEntryController {
         }
     }
 
-    @Operation(summary = "Calculate the current balance for an account", description = "Computes the real-time balance of an account by summing all its credit and debit entries.")
+    @Operation(summary = "Calculate the current balance for an account", description = "Retrieves the calculated balance for account")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Successfully calculated balance",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = BigDecimal.class)))
@@ -130,7 +134,26 @@ public class LedgerEntryController {
     @GetMapping("/account/{accountId}/balance")
     public ResponseEntity<BigDecimal> getAccountBalance(
             @Parameter(description = "Identifier of the account.", required = true) @PathVariable String accountId) {
-        BigDecimal balance = ledgerEntryService.calculateBalance(accountId);
-        return new ResponseEntity<>(balance, HttpStatus.OK);
+        ledgerEntryService.calculateBalance(accountId);// temporary.
+        return accountService.getAccountByAccountId(accountId)
+                .map(account -> new ResponseEntity<>(account.getBalance(), HttpStatus.OK))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found with internal ID: " + accountId));
+        }
+
+    @PostMapping("/account/{ownerId}/createAccount")
+    public ResponseEntity<String> createAccount(
+            @Parameter(description = "Identifier of the owner of the account.", required = true) @PathVariable String ownerId,
+            @Parameter(description = "Identifier of the parent associated with the account.", required = true) @RequestParam String parentId,
+            @Parameter(description = "Type of the account.", required = true) @RequestParam Account.AccountType accountType) {
+        Account account = accountService.createAccount(accountType, ownerId, parentId);
+        return new ResponseEntity<>(account.getAccountId(), HttpStatus.OK);
+    }
+
+    @PostMapping("/account/{ownerId}/deleteAccount")
+    public ResponseEntity<String> deleteAccount(
+        @Parameter(description = "Identifier of the account.", required = true) @PathVariable String accountId) {
+        accountService.deleteAccount(accountId);
+        ledgerEntryService.setEntriesAsHistoric(accountId);
+        return new ResponseEntity<>(HttpStatus.OK);
     }
 }
